@@ -1,0 +1,71 @@
+name: Validate & deploy site
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validate static site
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Assemble deployable files into _site
+        run: |
+          mkdir -p _site
+          cp -r index.html about.html practice-areas.html contact.html 404.html \
+                robots.txt sitemap.xml CNAME .nojekyll css js assets _site/
+          # Never publish the client's reference images
+          rm -f _site/assets/brand/emblem-reference-original.jpg
+          echo "Files to deploy:" && find _site -type f | sort
+
+      - name: Site checks (links, assets, alt text, i18n parity, required content)
+        run: node scripts/validate-site.mjs _site
+
+      - name: HTML validation
+        run: npx --yes html-validate@9 --config .htmlvalidate.json "_site/*.html"
+
+      - name: Upload Pages artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    name: Deploy to GitHub Pages
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: validate
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: pages-production
+      cancel-in-progress: false
+    steps:
+      - name: Configure Pages
+        uses: actions/configure-pages@v6
+
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v5
