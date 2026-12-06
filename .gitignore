@@ -1,0 +1,5 @@
+# Client reference archives (contain private photos) — never publish
+*.rar
+*.zip
+node_modules/
+_site/
